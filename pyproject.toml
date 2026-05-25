@@ -1,0 +1,27 @@
+[project]
+name = "sgca-capability"
+version = "0.1.0"
+description = "SAE-ARD-NMF multi-hot capability grouping for SGCA outputs"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "pandas",
+  "scipy",
+]
+
+[project.optional-dependencies]
+token-sae = [
+  "torch",
+  "transformers",
+  "huggingface_hub",
+  "Pillow",
+  "tqdm",
+  "av",
+  "pyarrow",
+]
+
+[project.scripts]
+sgca-sae-ard-nmf = "sgca_capability.pipeline:main"
+
+[tool.setuptools]
+packages = ["sgca_capability"]
