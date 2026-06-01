@@ -19,8 +19,30 @@ This project reorganizes the uploaded scripts into a runnable Python package for
 - `sgca_capability/pipeline.py`  
   Unified CLI for full build and rerun-from-cached-matrix mode.
 
+- `sgca_capability/token_sae_redundancy.py`  
+  Package-native token-SAE redundancy analysis, including dataset readers, GPU extraction, checkpointing, sharded merge, similarity tables, PCA plots, and token-SAE cluster diagnostics.
+
 - `original_scripts/`  
-  The original uploaded scripts are preserved for reference.
+  The original uploaded scripts are preserved for reference only, not as runtime entrypoints.
+
+## original_scripts integration map
+
+Use project code for execution:
+
+```text
+original_scripts/sgca_sae_ard_nmf_multihot_original.py
+  -> sgca_capability.pipeline
+  -> scripts/sgca_sae_ard_nmf_multihot.py
+
+original_scripts/rerun_cached_matrix_with_coverage_repair_original.py
+  -> sgca_capability.pipeline --mode rerun-cached
+  -> sgca_capability.rerun_cached_matrix_with_coverage_repair
+  -> scripts/rerun_cached_ard_nmf.py
+
+original_scripts/token_sae_redundancy_original.py
+  -> sgca_capability.token_sae_redundancy
+  -> scripts/token_sae_redundancy.py
+```
 
 ## Install
 
@@ -107,6 +129,16 @@ or:
 python scripts/rerun_cached_ard_nmf.py --output-dir /path/to/sgca_output
 ```
 
+The cached rerun path also supports the original rerun script's explicit paths:
+
+```bash
+python scripts/rerun_cached_ard_nmf.py \
+  --output-dir /path/to/sgca_output \
+  --matrix-path /path/to/ard_nmf_input_n88003_d3072_top256.npz \
+  --out-dir /path/to/sgca_output/ard_nmf_sae_multihot_groups \
+  --selected-column-meta /path/to/selected_column_df_idf.csv
+```
+
 ## Smoke test
 
 ```bash
@@ -133,8 +165,102 @@ ARD_NMF_SAE_MULTIHOT_REPORT.md
 
 ## Notes
 
-- The current packaged pipeline focuses on SAE-ARD-NMF capability grouping and cached rerun repair.
-- The uploaded token-SAE redundancy script is preserved under `original_scripts/token_sae_redundancy_original.py` because it has heavier optional dependencies (`torch`, `transformers`, `av`, etc.).
+- The packaged pipeline focuses on SAE-ARD-NMF capability grouping and cached rerun repair.
+- Token-SAE redundancy analysis now lives in `sgca_capability.token_sae_redundancy`. It still needs the heavier optional dependencies (`torch`, `transformers`, `av`, etc.), so run it in the `qwenscope` environment.
+
+## Token-SAE redundancy
+
+```bash
+CUDA_VISIBLE_DEVICES=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false \
+/home/jiangbaoyang/anaconda3/envs/qwenscope/bin/python scripts/token_sae_redundancy.py \
+  --output-dir /home/jiangbaoyang/GitHub/ModelScope-CDM-IRT/redundancy_results/token_sae_eval_clean \
+  --model /home/jiangbaoyang/HuggingFace-Download-Accelerator/hf_hub/Qwen3.5-2B-Base \
+  --sae-path /home/jiangbaoyang/HuggingFace-Download-Accelerator/hf_hub/SAE-Res-Qwen3.5-2B-Base-W32K-L0_100 \
+  --layers 10 \
+  --overwrite
+```
+
+## 从原始 HF 数据生成 Q 矩阵
+
+下面的命令会从 `/home/jiangbaoyang/HuggingFace-Download-Accelerator/hf_data` 重新处理数据，不复用旧的 QwenScope 输出。默认排除 `Cheers-Training-Data`，使用 `qwenscope` conda 环境，并通过 `--require-cuda` 强制使用 GPU。
+
+先进入项目目录：
+
+```bash
+cd /home/jiangbaoyang/GitHub/ModelScope-CDM-IRT
+```
+
+单卡一条龙版本：
+
+```bash
+CUDA_VISIBLE_DEVICES=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false \
+/home/jiangbaoyang/anaconda3/envs/qwenscope/bin/python scripts/build_hf_qmatrix.py \
+  --mode all \
+  --hf-data-root /home/jiangbaoyang/HuggingFace-Download-Accelerator/hf_data \
+  --exclude-dataset Cheers-Training-Data \
+  --output-dir /home/jiangbaoyang/GitHub/ModelScope-CDM-IRT/hf_data_qmatrix_run_new \
+  --model /home/jiangbaoyang/HuggingFace-Download-Accelerator/hf_hub/Qwen3.5-2B-Base \
+  --sae-path /home/jiangbaoyang/HuggingFace-Download-Accelerator/hf_hub/SAE-Res-Qwen3.5-2B-Base-W32K-L0_100 \
+  --layers 0,4,8,12,16,20 \
+  --media-mode metadata \
+  --require-cuda
+```
+
+推荐的多卡分片版本：
+
+```bash
+cd /home/jiangbaoyang/GitHub/ModelScope-CDM-IRT
+
+BASE=/home/jiangbaoyang/GitHub/ModelScope-CDM-IRT/hf_data_qmatrix_run_new_sharded
+mkdir -p "$BASE/logs"
+
+for i in 0 1 2 3 4 5 6; do
+  gpu=$((i+1))
+  tmux new-session -d -s mscdm_qm_s${i} -c /home/jiangbaoyang/GitHub/ModelScope-CDM-IRT \
+    "env CUDA_VISIBLE_DEVICES=${gpu} HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 \
+    /home/jiangbaoyang/anaconda3/envs/qwenscope/bin/python scripts/build_hf_qmatrix.py \
+      --mode extract \
+      --hf-data-root /home/jiangbaoyang/HuggingFace-Download-Accelerator/hf_data \
+      --exclude-dataset Cheers-Training-Data \
+      --output-dir ${BASE}/shard_${i} \
+      --model /home/jiangbaoyang/HuggingFace-Download-Accelerator/hf_hub/Qwen3.5-2B-Base \
+      --sae-path /home/jiangbaoyang/HuggingFace-Download-Accelerator/hf_hub/SAE-Res-Qwen3.5-2B-Base-W32K-L0_100 \
+      --layers 0,4,8,12,16,20 \
+      --media-mode metadata \
+      --record-chunk-size 512 \
+      --checkpoint-every 200 \
+      --sample-shard-index ${i} \
+      --sample-shard-count 7 \
+      --require-cuda \
+      > ${BASE}/logs/shard_${i}.log 2>&1"
+done
+```
+
+然后启动自动合并、聚类和 Q 矩阵生成：
+
+```bash
+tmux new-session -d -s mscdm_qm_finalize -c /home/jiangbaoyang/GitHub/ModelScope-CDM-IRT \
+  "/usr/bin/bash scripts/finalize_hf_qmatrix_run.sh \
+  /home/jiangbaoyang/GitHub/ModelScope-CDM-IRT/hf_data_qmatrix_run_new_sharded \
+  /home/jiangbaoyang/GitHub/ModelScope-CDM-IRT/hf_data_qmatrix_run_new_merged"
+```
+
+查看进度：
+
+```bash
+nvidia-smi
+tmux ls
+tail -f /home/jiangbaoyang/GitHub/ModelScope-CDM-IRT/hf_data_qmatrix_run_new_sharded/logs/shard_0.log
+tail -f /home/jiangbaoyang/GitHub/ModelScope-CDM-IRT/hf_data_qmatrix_run_new_sharded/logs/finalize.log
+```
+
+最终 Q 矩阵输出目录：
+
+```text
+/home/jiangbaoyang/GitHub/ModelScope-CDM-IRT/hf_data_qmatrix_run_new_merged/ard_nmf_sae_multihot_groups/
+```
+
+这个 package-native runner 会重新写出 `sae_vector_chunks/`、`qwen_scope_multiclass_clusters.csv`，以及 `ard_nmf_sae_multihot_groups/q_matrix_*`。默认优先读取 Parquet/JSON/JSONL，并跳过容易重复的 CSV/TSV 导出文件；只有显式传入 `--include-csv-tsv` 时才会读取 CSV/TSV。`original_scripts/` 只作为参考，不作为运行入口。
 
 ## Psychometric post-analysis: IRT and CDM
 

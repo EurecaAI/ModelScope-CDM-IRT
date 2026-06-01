@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Thin launcher for the preserved original token-SAE redundancy script.
-
-Install optional dependencies first:
-    pip install -e '.[token-sae]'
-"""
+"""Run package-native token-SAE redundancy analysis."""
 from pathlib import Path
-import runpy
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from sgca_capability.token_sae_redundancy import main
+
 
 if __name__ == "__main__":
-    script = Path(__file__).resolve().parents[1] / "original_scripts" / "token_sae_redundancy_original.py"
-    runpy.run_path(str(script), run_name="__main__")
+    main()

@@ -22,6 +22,9 @@ token-sae = [
 
 [project.scripts]
 sgca-sae-ard-nmf = "sgca_capability.pipeline:main"
+sgca-hf-qmatrix = "sgca_capability.hf_qmatrix:main"
+sgca-token-sae-redundancy = "sgca_capability.token_sae_redundancy:main"
+sgca-rerun-cached-ard-nmf = "sgca_capability.rerun_cached_matrix_with_coverage_repair:main"
 
 [tool.setuptools]
 packages = ["sgca_capability"]

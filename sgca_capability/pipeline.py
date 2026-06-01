@@ -73,6 +73,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--include-text-in-long", action="store_true")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--cache-dir", default="", help="Default: <output-dir>/precluster_cache_sae_ard_nmf")
+    p.add_argument("--matrix-path", default="", help="rerun-cached only: exact cached sparse matrix path. Default: auto-detect in <out-dir>.")
+    p.add_argument("--out-dir", default="", help="Default: <output-dir>/ard_nmf_sae_multihot_groups")
+    p.add_argument("--selected-column-meta", default="", help="rerun-cached only: Default: <out-dir>/selected_column_df_idf.csv")
     p.add_argument("--no-memmap", action="store_true")
     p.add_argument("--force-rebuild-matrix", action="store_true")
     p.add_argument("--force-rebuild-sparse", action="store_true")
@@ -84,11 +87,19 @@ def _build_or_load_sparse(args: argparse.Namespace, output_dir: Path, out_dir: P
         raise RuntimeError(f"scipy is required: {_SCIPY_IMPORT_ERROR}")
 
     if args.mode == "rerun-cached":
-        matrix_path = find_cached_sparse_matrix(out_dir, sample_topk_features=args.sample_topk_features)
+        matrix_path = Path(args.matrix_path).resolve() if args.matrix_path else find_cached_sparse_matrix(out_dir, sample_topk_features=args.sample_topk_features)
+        column_meta_path = Path(args.selected_column_meta).resolve() if args.selected_column_meta else out_dir / "selected_column_df_idf.csv"
+        if not column_meta_path.exists():
+            raise FileNotFoundError(f"selected column metadata not found: {column_meta_path}")
         log(f"loading cached sparse matrix: {matrix_path}")
-        x_csr = sp.load_npz(matrix_path)
-        column_meta_df = pd.read_csv(out_dir / "selected_column_df_idf.csv")
+        log(f"loading selected column metadata: {column_meta_path}")
+        x_csr = sp.load_npz(matrix_path).astype(np.float32)
+        column_meta_df = pd.read_csv(column_meta_path)
         records = load_records_from_chunks(output_dir)
+        if len(records) != x_csr.shape[0]:
+            raise RuntimeError(f"record count {len(records)} != sparse matrix rows {x_csr.shape[0]}")
+        if len(column_meta_df) != x_csr.shape[1]:
+            raise RuntimeError(f"column metadata rows {len(column_meta_df)} != sparse matrix cols {x_csr.shape[1]}")
         return x_csr, column_meta_df, records
 
     cfg = read_json(output_dir / "run_config.json")
@@ -139,7 +150,7 @@ def _build_or_load_sparse(args: argparse.Namespace, output_dir: Path, out_dir: P
 
 def run_pipeline(args: argparse.Namespace) -> Path:
     output_dir = Path(args.output_dir).resolve()
-    out_dir = output_dir / "ard_nmf_sae_multihot_groups"
+    out_dir = Path(args.out_dir).resolve() if args.out_dir else output_dir / "ard_nmf_sae_multihot_groups"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     log(f"output_dir={output_dir}")
